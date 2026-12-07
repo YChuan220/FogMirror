@@ -9,29 +9,6 @@
     #unity-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: #9aa3a6; outline: none; }
     #fm-video { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
 
-    /* 鏡頭同意：一片起霧的玻璃 */
-    #fm-consent {
-      position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
-      background: radial-gradient(ellipse at 50% 40%, rgba(220,226,228,.55), rgba(150,160,164,.75));
-      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-      font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
-      transition: opacity .8s;
-    }
-    #fm-consent.hide { opacity: 0; pointer-events: none; }
-    .fm-card {
-      width: min(400px, 86vw); padding: 30px 28px 24px; color: #26302f;
-      background: rgba(255,255,255,.55); border: 1px solid rgba(255,255,255,.8); border-radius: 14px;
-      box-shadow: 0 18px 40px rgba(40,55,58,.25);
-    }
-    .fm-card h1 { margin: 0 0 12px; font-size: 20px; font-weight: 700; letter-spacing: .03em; }
-    .fm-card p { margin: 0 0 10px; font-size: 14.5px; line-height: 1.75; }
-    .fm-card .small { font-size: 12.5px; color: #4b5856; }
-    .fm-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
-    .fm-actions button { font: inherit; font-size: 15px; padding: 11px 14px; border-radius: 8px; cursor: pointer; border: 1.5px solid #26302f; }
-    #fm-allow { background: #26302f; color: #f1f4f3; font-weight: 700; }
-    #fm-deny { background: transparent; color: #26302f; }
-    .fm-actions button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
-
     /* 擦拭提示：一隻手掌左右抹 */
     #fm-hint {
       position: fixed; left: 50%; bottom: 14vh; width: 96px; height: 96px; margin-left: -48px; z-index: 5;
@@ -63,18 +40,6 @@
     </svg>
   </div>
 
-  <div id="fm-consent" role="dialog" aria-modal="true" aria-labelledby="fm-title">
-    <div class="fm-card">
-      <h1 id="fm-title">這面鏡子起霧了</h1>
-      <p>開啟鏡頭後，螢幕會變成一面起霧的鏡子。舉起手掌，就能把霧氣抹開，看見鏡子裡的自己。</p>
-      <p class="small">畫面只在你的瀏覽器裡即時處理，不會上傳，也不會儲存。之後隨時可以從瀏覽器網址列的鏡頭圖示關閉。</p>
-      <div class="fm-actions">
-        <button id="fm-allow" type="button">開啟鏡頭，走到鏡子前</button>
-        <button id="fm-deny" type="button">不開鏡頭，用滑鼠擦霧</button>
-      </div>
-    </div>
-  </div>
-
   <script>
     // 網頁 ↔ Unity 的橋
     window.FogBridge = {
@@ -93,18 +58,9 @@
       hint(show) { var h = document.getElementById('fm-hint'); if (h) h.classList.toggle('show', !!show); }
     };
 
-    window.FogBridge.consent = new Promise(function (resolve) {
-      var box = document.getElementById('fm-consent');
-      function done(ok) {
-        box.classList.add('hide');
-        setTimeout(function () { box.remove(); }, 900);
-        window.FogBridge.hint(true);
-        resolve(ok);
-      }
-      document.getElementById('fm-allow').addEventListener('click', function () { done(true); });
-      document.getElementById('fm-deny').addEventListener('click', function () { done(false); });
-      document.getElementById('fm-allow').focus();
-    });
+    // 不另外跳同意視窗：直接請瀏覽器開鏡頭（瀏覽器自己會問一次權限）
+    window.FogBridge.consent = Promise.resolve(true);
+    window.FogBridge.hint(true);
   </script>
 
   <script type="module" src="TemplateData/track.js"></script>
