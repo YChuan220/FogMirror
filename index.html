@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no">
+  <title>unity--w13</title>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #9aa3a6; }
+    #unity-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: #9aa3a6; outline: none; }
+    #fm-video { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
+
+    /* 鏡頭同意：一片起霧的玻璃 */
+    #fm-consent {
+      position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(ellipse at 50% 40%, rgba(220,226,228,.55), rgba(150,160,164,.75));
+      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+      font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+      transition: opacity .8s;
+    }
+    #fm-consent.hide { opacity: 0; pointer-events: none; }
+    .fm-card {
+      width: min(400px, 86vw); padding: 30px 28px 24px; color: #26302f;
+      background: rgba(255,255,255,.55); border: 1px solid rgba(255,255,255,.8); border-radius: 14px;
+      box-shadow: 0 18px 40px rgba(40,55,58,.25);
+    }
+    .fm-card h1 { margin: 0 0 12px; font-size: 20px; font-weight: 700; letter-spacing: .03em; }
+    .fm-card p { margin: 0 0 10px; font-size: 14.5px; line-height: 1.75; }
+    .fm-card .small { font-size: 12.5px; color: #4b5856; }
+    .fm-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
+    .fm-actions button { font: inherit; font-size: 15px; padding: 11px 14px; border-radius: 8px; cursor: pointer; border: 1.5px solid #26302f; }
+    #fm-allow { background: #26302f; color: #f1f4f3; font-weight: 700; }
+    #fm-deny { background: transparent; color: #26302f; }
+    .fm-actions button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+    /* 擦拭提示：一隻手掌左右抹 */
+    #fm-hint {
+      position: fixed; left: 50%; bottom: 14vh; width: 96px; height: 96px; margin-left: -48px; z-index: 5;
+      opacity: 0; pointer-events: none; transition: opacity 1s;
+      filter: drop-shadow(0 2px 6px rgba(0,0,0,.25));
+    }
+    #fm-hint.show { opacity: .85; }
+    #fm-hint svg { width: 100%; height: 100%; animation: fm-wipe 2.4s ease-in-out infinite; }
+    #fm-hint .trail { animation: fm-trail 2.4s ease-in-out infinite; }
+    @keyframes fm-wipe { 0%, 100% { transform: translateX(-26px) rotate(-8deg); } 50% { transform: translateX(26px) rotate(8deg); } }
+    @keyframes fm-trail { 0%, 100% { opacity: .15; } 50% { opacity: .55; } }
+  </style>
+</head>
+<body>
+  <canvas id="unity-canvas" tabindex="-1"></canvas>
+  <video id="fm-video" playsinline muted autoplay></video>
+
+  <div id="fm-hint" aria-hidden="true">
+    <svg viewBox="0 0 100 100">
+      <path class="trail" d="M8 70 Q50 58 92 70" stroke="#fff" stroke-width="10" stroke-linecap="round" fill="none"/>
+      <g fill="#fff">
+        <rect x="38" y="40" width="26" height="30" rx="11"/>
+        <rect x="37" y="16" width="7" height="30" rx="3.5"/>
+        <rect x="46" y="12" width="7" height="32" rx="3.5"/>
+        <rect x="55" y="15" width="7" height="30" rx="3.5"/>
+        <rect x="63" y="22" width="6" height="24" rx="3"/>
+        <rect x="27" y="40" width="7" height="20" rx="3.5" transform="rotate(-35 30 50)"/>
+      </g>
+    </svg>
+  </div>
+
+  <div id="fm-consent" role="dialog" aria-modal="true" aria-labelledby="fm-title">
+    <div class="fm-card">
+      <h1 id="fm-title">這面鏡子起霧了</h1>
+      <p>開啟鏡頭後，螢幕會變成一面起霧的鏡子。舉起手掌，就能把霧氣抹開，看見鏡子裡的自己。</p>
+      <p class="small">畫面只在你的瀏覽器裡即時處理，不會上傳，也不會儲存。之後隨時可以從瀏覽器網址列的鏡頭圖示關閉。</p>
+      <div class="fm-actions">
+        <button id="fm-allow" type="button">開啟鏡頭，走到鏡子前</button>
+        <button id="fm-deny" type="button">不開鏡頭，用滑鼠擦霧</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 網頁 ↔ Unity 的橋
+    window.FogBridge = {
+      unity: null,
+      unityReady: false,
+      cameraState: 'loading',
+      consent: null,
+      canSend() { return this.unity && this.unityReady; },
+      send(method, arg) {
+        if (!this.canSend()) return;
+        try { this.unity.SendMessage('FogInput', method, arg); } catch (e) { }
+      },
+      setCameraState(s) { this.cameraState = s; console.log('[Fog] camera state:', s); this.send('OnCameraState', s); },
+      onUnityReady() { this.unityReady = true; this.send('OnCameraState', this.cameraState); },
+      // 擦拭提示：沒偵測到手時顯示
+      hint(show) { var h = document.getElementById('fm-hint'); if (h) h.classList.toggle('show', !!show); }
+    };
+
+    window.FogBridge.consent = new Promise(function (resolve) {
+      var box = document.getElementById('fm-consent');
+      function done(ok) {
+        box.classList.add('hide');
+        setTimeout(function () { box.remove(); }, 900);
+        window.FogBridge.hint(true);
+        resolve(ok);
+      }
+      document.getElementById('fm-allow').addEventListener('click', function () { done(true); });
+      document.getElementById('fm-deny').addEventListener('click', function () { done(false); });
+      document.getElementById('fm-allow').focus();
+    });
+  </script>
+
+  <script type="module" src="TemplateData/track.js"></script>
+
+  <script>
+    var canvas = document.querySelector('#unity-canvas');
+    var buildUrl = 'Build';
+    var loaderUrl = buildUrl + '/FogMirror.loader.js';
+    var config = {
+      arguments: [],
+      dataUrl: buildUrl + '/FogMirror.data.unityweb',
+      frameworkUrl: buildUrl + '/FogMirror.framework.js.unityweb',
+      codeUrl: buildUrl + '/FogMirror.wasm.unityweb',
+      streamingAssetsUrl: 'StreamingAssets',
+      companyName: "DefaultCompany",
+      productName: "unity--w13",
+      productVersion: "0.1.0",
+      devicePixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+      showBanner: function (msg, type) { if (type === 'error') console.error(msg); else console.warn(msg); }
+    };
+    var script = document.createElement('script');
+    script.src = loaderUrl;
+    script.onload = function () {
+      createUnityInstance(canvas, config, function () { }).then(function (unityInstance) {
+        window.FogBridge.unity = unityInstance;
+        if (window.FogBridge.unityReady) window.FogBridge.onUnityReady();
+      }).catch(function (message) { console.error(message); });
+    };
+    document.body.appendChild(script);
+  </script>
+</body>
+</html>
